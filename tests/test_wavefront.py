@@ -198,6 +198,22 @@ def test_gaussian_plot_fluence(logscale: bool):
     plt.show()
 
 
+@pytest.mark.parametrize("method", ["plot_fluence", "plot_spectral_intensity"])
+def test_plot_logscale_spans_six_decades(method: str):
+    W = make_gaussian()
+    if method == "plot_spectral_intensity":
+        W = W.to_kspace()
+    fig = getattr(W, method)(logscale=True, return_figure=True)
+    norms = [
+        artist.norm
+        for ax in fig.axes
+        for artist in [*ax.images, *ax.collections]
+        if artist.get_array() is not None
+    ]
+    assert norms
+    assert norms[0].vmin == pytest.approx(norms[0].vmax / 1e6)
+
+
 @pytest.mark.filterwarnings("ignore:.*identical low and high.*:UserWarning")
 def test_gaussian_plot_power():
     W = make_gaussian()

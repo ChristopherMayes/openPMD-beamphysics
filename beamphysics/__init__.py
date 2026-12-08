@@ -5,6 +5,7 @@ import typing as _typing
 if _typing.TYPE_CHECKING:
     from .fields import FieldMesh
     from .particles import ParticleGroup, single_particle
+    from .plot_dispatch import get_default_backend, set_default_backend
     from .readers import is_openpmd, particle_paths
     from .status import LocationInElement, ParticleStatus
     from .wavefront import Wavefront, WavefrontAttrs, WavefrontK
@@ -28,6 +29,8 @@ _LAZY_IMPORTS = {
     "WavefrontAttrs": ".wavefront",
     "WavefrontK": ".wavefront",
     "pmd_init": ".writers",
+    "set_default_backend": ".plot_dispatch",
+    "get_default_backend": ".plot_dispatch",
 }
 
 
@@ -39,9 +42,11 @@ __all__ = [
     "Wavefront",
     "WavefrontAttrs",
     "WavefrontK",
+    "get_default_backend",
     "is_openpmd",
     "particle_paths",
     "pmd_init",
+    "set_default_backend",
     "single_particle",
 ]
 

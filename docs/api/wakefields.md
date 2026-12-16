@@ -10,6 +10,8 @@
 
 ::: beamphysics.wakefields.ParametricWakefield
 
+::: beamphysics.wakefields.ZAGORODNOV_2021_TABLE_IV
+
 ## Base Classes
 
 ::: beamphysics.wakefields.WakefieldBase
@@ -68,7 +70,9 @@ IMPACT-T reads a three-column table, `fort.{Bmpstp}`, through its `-6` element. 
 
 ### Bmad
 
-`TabularWakefield.to_bmad` formats a table as the value of a Bmad `sr_wake`, and `TabularWakefield.from_bmad` reads back the table that pytao returns for `tao.ele_wake(ele_id, who="sr_z_long_table")`. The table must be longer than the bunch, because Bmad applies it by a circular convolution.
+Both `TabularWakefield` and `BinnedWakefield` provide `to_bmad` to format a table as the value of a Bmad `sr_wake`.
+Read the rows returned by `tao.ele_wake(ele_id, who="sr_z_long_table")` with `TabularWakefield.from_bmad` for point samples or `BinnedWakefield.from_bmad` for bin averages.
+The table must be longer than the bunch because Bmad applies it by a circular convolution.
 
 ## Low-level Functions
 

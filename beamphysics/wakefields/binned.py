@@ -44,6 +44,12 @@ class BinnedWakefield(_WakefieldConvolution, _WakefieldTableIO):
         self._dz = float(dz)
         self._values = values.copy()
 
+    def __repr__(self) -> str:
+        return (
+            f"BinnedWakefield(dz={self.dz:.6g}, n={len(self._values)}, "
+            f"zmax={self.default_zmax:.6g})"
+        )
+
     @property
     def dz(self) -> float:
         """Fixed bin width (m)."""
@@ -234,16 +240,17 @@ class BinnedWakefield(_WakefieldConvolution, _WakefieldTableIO):
             not isinstance(max_rows, (int, np.integer)) or max_rows < 2
         ):
             raise ValueError("max_rows must be an integer of at least 2")
-        extent = max(self.default_zmax, zmax or 0)
+        requested_rows = int(np.ceil((zmax or 0) / dz * (1 - 1e-9))) + 1
         outer_edge = (len(self._values) - 0.5) * self.dz
         count = max(
             2,
-            int(np.ceil(extent / dz * (1 - 1e-9))) + 1,
+            requested_rows,
+            int(np.ceil(self.default_zmax / dz * (1 - 1e-9))) + 1,
             int(np.ceil((outer_edge / dz + 0.5) * (1 - 1e-9))),
         )
         if max_rows is not None and count > max_rows:
             count = max_rows
-            if zmax is not None and (count - 1) * dz < zmax:
+            if count < requested_rows:
                 warnings.warn(
                     f"The table is limited to {max_rows} rows, shorter than zmax; "
                     "the spacing is kept to resolve the self-kick.",

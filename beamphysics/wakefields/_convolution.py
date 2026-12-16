@@ -27,7 +27,7 @@ class _WakefieldConvolution:
 
         This computes the causal wake potential:
 
-        $$V(z_i) = \\sum_{j>i} Q_j \\cdot W(z_j - z_i) + \\frac{1}{2} Q_i \\cdot W(0)$$
+        $$V(z_i) = \\sum_{j>i} Q_j \\cdot W(z_i - z_j) + \\frac{1}{2} Q_i \\cdot W(0)$$
 
         where only particles ahead (larger z index) contribute to the wake
         felt by each particle. This is mathematically a correlation, not
@@ -167,7 +167,13 @@ class _WakefieldConvolution:
         return V
 
     def plot_gaussian_wake_potential(
-        self, sigmas, zlim: float = 5.0, n: int = 400, ax=None
+        self,
+        sigmas,
+        zlim: float = 5.0,
+        n: int = 400,
+        ax=None,
+        show_density: bool = False,
+        charge: float | None = None,
     ) -> None:
         """
         Plot the wake potential of Gaussian bunches against z / sigma.
@@ -182,13 +188,40 @@ class _WakefieldConvolution:
             Number of points per curve. Default is 400.
         ax : matplotlib.axes.Axes, optional
             Axes to plot on. If None, creates a new figure.
+        show_density : bool, optional
+            Show each Gaussian line density per unit charge (1/m) as a dashed
+            curve on the right axis. Default is False.
+        charge : float, optional
+            Positive bunch charge magnitude (C). If supplied, show current (A) instead
+            of density on the right axis. The wake remains per unit charge.
         """
+        if charge is not None and (not np.isfinite(charge) or charge <= 0):
+            raise ValueError("charge must be finite and positive")
         if ax is None:
             _, ax = plt.subplots()
+        profile_ax = None
+        if show_density or charge is not None:
+            background_visible = ax.patch.get_visible()
+            profile_ax = ax.twinx()
+            profile_ax.set_zorder(ax.get_zorder() - 1)
+            ax.patch.set_visible(False)
+            profile_ax.set_facecolor(ax.get_facecolor())
+            profile_ax.patch.set_visible(background_visible)
         x = np.linspace(-zlim, zlim, n)
         for sigma in np.atleast_1d(sigmas):
             V = self.gaussian_wake_potential(x * sigma, sigma)
-            ax.plot(x, V * 1e-12, label=f"$\\sigma_z$ = {sigma * 1e6:g} µm")
+            label = f"$\\sigma_z$ = {sigma * 1e6:g} µm"
+            (line,) = ax.plot(x, V * 1e-12, label=label)
+            if profile_ax is not None:
+                profile = np.exp(-0.5 * x**2) / (np.sqrt(2 * np.pi) * sigma)
+                if charge is not None:
+                    profile *= charge * c_light
+                profile_ax.plot(x, profile, "--", color=line.get_color(), alpha=0.6)
+        if profile_ax is not None:
+            profile_ax.set_ylabel(
+                "Current (A)" if charge is not None else "Bunch density (1/m)"
+            )
+            profile_ax.set_ylim(bottom=0)
         ax.axhline(0, color="k", lw=0.5)
         ax.set_xlabel(r"$z/\sigma_z$")
         ax.set_ylabel(r"$V(z)$ (V/pC/m)")
@@ -237,6 +270,10 @@ class _WakefieldConvolution:
                 f"z and weight must be 1D arrays of the same shape, got "
                 f"z.shape={z.shape}, weight.shape={weight.shape}"
             )
+        if not np.all(np.isfinite(z)):
+            raise ValueError("z must contain only finite positions")
+        if not np.all(np.isfinite(weight)):
+            raise ValueError("weight must contain only finite charges")
 
         z_min, z_max = z.min(), z.max()
         if dz is None:
@@ -244,8 +281,8 @@ class _WakefieldConvolution:
             if z_range == 0:
                 z_range = 1e-6
             dz = z_range / max(100, len(z) // 10)
-        if dz <= 0:
-            raise ValueError(f"dz must be positive, got {dz}")
+        if not np.isfinite(dz) or dz <= 0:
+            raise ValueError(f"dz must be finite and positive, got {dz}")
 
         # One empty bin on each side so the cloud-in-cell deposit never spills.
         z0 = z_min - dz

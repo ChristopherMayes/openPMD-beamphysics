@@ -36,7 +36,8 @@ class ImpedanceWakefield(WakefieldBase):
         wave number k (1/m). Should handle arrays.
     wakefield_func : callable, optional
         Function that returns wakefield W(z) (V/C/m) for position z (m).
-        If not provided, uses numerical cosine transform of impedance.
+        Evaluated only for z <= 0. If not provided, uses the numerical
+        cosine transform of the impedance.
     k_max : float, optional
         Maximum wavenumber for integration (1/m). Default is 1e7.
 
@@ -54,7 +55,7 @@ class ImpedanceWakefield(WakefieldBase):
     Examples
     --------
     >>> def my_impedance(k):
-    ...     return 100 / (1 + 1j * k * 1e-6)  # Simple resonator
+    ...     return 100 / (1 - 1j * k * 1e-6)
     >>> wake = ImpedanceWakefield(my_impedance)
     """
 
@@ -105,11 +106,17 @@ class ImpedanceWakefield(WakefieldBase):
         W : float or np.ndarray
             Wakefield value (V/C/m). Returns 0 for z > 0.
         """
-        if self._wakefield_func is not None:
-            return self._wakefield_func(z)
-
         z = np.asarray(z)
         scalar_input = z.ndim == 0
+        if self._wakefield_func is not None:
+            if scalar_input:
+                return 0.0 if z > 0 else float(self._wakefield_func(float(z)))
+            causal = z <= 0
+            result = np.zeros_like(z, dtype=float)
+            if np.any(causal):
+                result[causal] = self._wakefield_func(z[causal])
+            return result
+
         z = np.atleast_1d(z)
 
         if scalar_input:

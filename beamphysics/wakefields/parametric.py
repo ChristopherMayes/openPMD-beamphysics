@@ -70,6 +70,7 @@ ZAGORODNOV_2021_TABLE_IV: dict[str, dict[str, float]] = {
         D=0.0,
     ),
 }
+"""SI keyword arguments for `ParametricWakefield` by structure (`A1`, `AH1`, `TDS`). Supply `length` separately in metres."""
 
 # Gauss-Legendre nodes per panel in the quadratures below.
 _GL_NODES = 12
@@ -196,13 +197,16 @@ class ParametricWakefield(WakefieldBase):
         k3: float = 0.0,
         D: float = 0.0,
     ) -> None:
-        if length <= 0:
-            raise ValueError(f"length must be positive, got {length}")
+        if not np.isfinite(length) or length <= 0:
+            raise ValueError(f"length must be finite and positive, got {length}")
+        for name, value in (("A", A), ("B", B), ("C", C), ("D", D)):
+            if not np.isfinite(value):
+                raise ValueError(f"{name} must be finite, got {value}")
         for name, k in (("k0", k0), ("k1", k1), ("k2", k2), ("k3", k3)):
-            if k < 0:
-                raise ValueError(f"{name} must be non-negative, got {k}")
-        if alpha <= 0:
-            raise ValueError(f"alpha must be positive, got {alpha}")
+            if not np.isfinite(k) or k < 0:
+                raise ValueError(f"{name} must be finite and non-negative, got {k}")
+        if not np.isfinite(alpha) or alpha <= 0:
+            raise ValueError(f"alpha must be finite and positive, got {alpha}")
 
         self.length = float(length)
         self.A = float(A)
@@ -478,8 +482,8 @@ class ParametricWakefield(WakefieldBase):
         """
         if dz is not None:
             return super().gaussian_wake_potential(z, sigma, dz)
-        if sigma <= 0:
-            raise ValueError(f"sigma must be positive, got {sigma}")
+        if not np.isfinite(sigma) or sigma <= 0:
+            raise ValueError(f"sigma must be finite and positive, got {sigma}")
 
         z = np.asarray(z, dtype=float)
         scalar_input = z.ndim == 0
@@ -566,9 +570,10 @@ class ParametricWakefield(WakefieldBase):
 
     def _gaussian_grid(self, sigma: float) -> tuple[np.ndarray, np.ndarray]:
         """Uniform grid over the bunch and the normalized density on it."""
+        if not np.isfinite(sigma) or sigma <= 0:
+            raise ValueError(f"sigma must be finite and positive, got {sigma}")
         z = np.linspace(-_GAUSSIAN_CUTOFF * sigma, _GAUSSIAN_CUTOFF * sigma, 1601)
-        lam = np.exp(-0.5 * (z / sigma) ** 2) / (np.sqrt(2 * np.pi) * sigma)
-        return z, lam
+        return z, self._gaussian(z, sigma)
 
     def loss_factor(self, sigma: float) -> float:
         """

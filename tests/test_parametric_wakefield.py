@@ -130,6 +130,15 @@ def test_rejects_invalid_parameters(kwargs):
         ParametricWakefield(**kwargs)
 
 
+@pytest.mark.parametrize(
+    "name", ["length", "A", "k0", "B", "k1", "alpha", "k2", "C", "k3", "D"]
+)
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_rejects_nonfinite_parameters(name, value):
+    with pytest.raises(ValueError, match=name):
+        ParametricWakefield(**{"length": 1.0, name: value})
+
+
 def test_repr_lists_the_coefficients(ah1):
     s = repr(ah1)
     assert s.startswith("ParametricWakefield(A=7.11e+14")
@@ -436,9 +445,15 @@ def test_gaussian_wake_potential_carries_the_delta_term():
     )
 
 
-def test_gaussian_wake_potential_rejects_a_nonpositive_sigma(ah1):
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize(
+    "method", ["gaussian_wake_potential", "loss_factor", "rms_energy_spread"]
+)
+@pytest.mark.parametrize("sigma", [0.0, -1.0, np.nan, np.inf])
+def test_gaussian_wake_rejects_invalid_sigma(ah1, method, sigma):
+    args = (0.0, sigma) if method == "gaussian_wake_potential" else (sigma,)
     with pytest.raises(ValueError, match="sigma"):
-        ah1.gaussian_wake_potential(0.0, 0.0)
+        getattr(ah1, method)(*args)
 
 
 @pytest.mark.parametrize("sigma", [10e-6, 2e-3])
@@ -515,13 +530,65 @@ def test_smooth_gaussian_wake_potential_matches_the_point_sum():
     )
 
 
-def testplot_gaussian_wake_potential(ah1):
+def test_plot_gaussian_wake_potential(ah1):
     import matplotlib.pyplot as plt
 
-    _, ax = plt.subplots()
+    fig, ax = plt.subplots()
     ah1.plot_gaussian_wake_potential([25e-6, 100e-6], ax=ax)
+    assert len(fig.axes) == 1
     assert len(ax.get_lines()) == 3
-    plt.close("all")
+    assert ax.get_legend() is not None
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("charge", [0.0, -1.0, np.nan, np.inf])
+def test_gaussian_wake_plot_rejects_invalid_charge(ah1, charge):
+    with pytest.raises(ValueError, match="charge"):
+        ah1.plot_gaussian_wake_potential(50e-6, charge=charge)
+
+
+def test_gaussian_wake_density_axis(ah1):
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    ax.set_facecolor("lightgray")
+    sigmas = [25e-6, 100e-6]
+    ah1.plot_gaussian_wake_potential(sigmas, ax=ax, show_density=True)
+    _, density_ax = fig.axes
+    assert density_ax.get_shared_x_axes().joined(ax, density_ax)
+    assert density_ax.get_zorder() < ax.get_zorder()
+    assert not ax.patch.get_visible()
+    assert density_ax.patch.get_visible()
+    assert density_ax.get_facecolor() == ax.get_facecolor()
+    assert density_ax.get_legend() is None
+    legend = ax.get_legend()
+    assert [
+        text.get_text() for text in legend.get_texts()
+    ] == ax.get_legend_handles_labels()[1]
+    for index, sigma in enumerate(sigmas):
+        curve = density_ax.lines[index]
+        assert curve.get_color() == ax.lines[index].get_color()
+        positions = ax.lines[index].get_xdata() * sigma
+        np.testing.assert_allclose(curve.get_ydata(), gaussian(positions, sigma))
+    plt.close(fig)
+
+
+def test_gaussian_wake_current_axis(ah1):
+    import matplotlib.pyplot as plt
+    from beamphysics.units import c_light
+
+    fig, ax = plt.subplots()
+    sigma = 50e-6
+    charge = 250e-12
+    ah1.plot_gaussian_wake_potential(sigma, ax=ax, charge=charge)
+    _, current_ax = fig.axes
+    assert ax.get_legend() is not None
+    assert current_ax.get_legend() is None
+    assert current_ax.get_ylabel() == "Current (A)"
+    position, current = current_ax.lines[0].get_data()
+    recovered = np.trapezoid(current, position * sigma / c_light)
+    assert recovered == pytest.approx(charge, rel=1e-6, abs=0)
+    plt.close(fig)
 
 
 def test_loss_factor_and_spread_are_moments_of_the_gaussian_wake_potential(ah1):
@@ -754,6 +821,13 @@ def test_impact_export_pads_beyond_the_kernel(long_kernel):
 
 
 @pytest.mark.parametrize("method", ["to_impact_t", "to_impact_z"])
+@pytest.mark.parametrize("zmax", [0.0, -1.0, np.nan, np.inf])
+def test_binned_impact_export_rejects_invalid_range(long_kernel, method, zmax):
+    with pytest.raises(ValueError, match="zmax"):
+        getattr(long_kernel, method)(zmax=zmax)
+
+
+@pytest.mark.parametrize("method", ["to_impact_t", "to_impact_z"])
 def test_impact_export_rejects_a_spacing_change(long_kernel, method):
     """zmax and n together may not imply a spacing other than the kernel's."""
     with pytest.raises(ValueError, match="rebin"):
@@ -848,6 +922,11 @@ def test_binned_constructor_rejects_invalid_values(values):
         BinnedWakefield(1e-6, values)
 
 
+def test_binned_repr():
+    table = BinnedWakefield(1e-6, np.ones(101))
+    assert repr(table) == "BinnedWakefield(dz=1e-06, n=101, zmax=0.0001)"
+
+
 def test_binned_data_and_spacing_are_protected():
     values = np.array([4.0, 2.0, 1.0])
     bins = BinnedWakefield(1e-6, values)
@@ -923,6 +1002,14 @@ def test_rebin_extends_the_range_with_zeros(fine_table):
     assert np.all(rebinned.W_data[: 1000 - 1] == 0)
 
 
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("rows", [50, 99])
+def test_rebin_roundoff_does_not_warn(rows):
+    source = BinnedWakefield(1e-3, np.ones(2001))
+    table = BinnedWakefield.from_wakefield(source, zmax=1.0, n=rows)
+    assert table.default_zmax == pytest.approx(1.0)
+
+
 def test_rebin_limits_the_rows_with_a_warning(fine_table):
     with pytest.warns(UserWarning, match="limited to 500 rows"):
         short = fine_table.rebin(1e-6, zmax=2e-3, max_rows=500)
@@ -974,6 +1061,19 @@ def test_binned_particle_kicks_follow_the_gaussian_wake_potential(ah1):
 
     core = np.abs(z) < 2 * sigma
     assert np.abs(kicks[core] + V[core]).max() < 0.05 * np.abs(V).max()
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("parameter", ["z", "weight", "dz"])
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_binned_particle_kicks_reject_nonfinite_inputs(ah1, parameter, value):
+    inputs = dict(z=np.array([0.0, 1e-6]), weight=np.full(2, 1e-12))
+    if parameter == "dz":
+        inputs[parameter] = value
+    else:
+        inputs[parameter][0] = value
+    with pytest.raises(ValueError, match=parameter):
+        ah1.binned_particle_kicks(**inputs)
 
 
 def test_binned_particle_kicks_default_spacing(ah1):

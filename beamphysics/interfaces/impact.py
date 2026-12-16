@@ -527,6 +527,8 @@ def _binned_impact_rows(
     coarsened. Use `BinnedWakefield.rebin` to change the spacing.
     """
     dz = wakefield.dz
+    if zmax is not None and (not np.isfinite(zmax) or zmax <= 0):
+        raise ValueError("zmax must be finite and positive")
     if n is not None and n < 2:
         raise ValueError(f"n must be at least 2, got n={n}")
     if n is not None and n > max_rows:

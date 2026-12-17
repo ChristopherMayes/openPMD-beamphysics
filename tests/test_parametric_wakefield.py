@@ -103,22 +103,43 @@ def test_length_scales_the_wake_per_metre():
     np.testing.assert_allclose(two.integrated_wake(z), one.integrated_wake(z) / 2)
 
 
+def fig7_residuals(coefficients) -> dict[float, np.ndarray]:
+    """Model minus digitized ECHO wake potential (V/pC) for each bunch length (µm)."""
+    data = np.loadtxt(FIG7_DATA, delimiter=",")
+    wake = ParametricWakefield(length=1.0, **coefficients)
+    residuals = {}
+    for sigma_um in np.unique(data[:, 0]):
+        rows = data[data[:, 0] == sigma_um]
+        sigma = sigma_um * 1e-6
+        V = wake.gaussian_wake_potential(rows[:, 1] * sigma, sigma) * 1e-12
+        residuals[sigma_um] = V - rows[:, 2]
+    return residuals
+
+
 def test_table_iv_reproduces_the_digitized_fig7():
     """
     The AH1 wake potentials must match the ECHO curves of Fig. 7 to the
     resolution of the figure, about 6 V/pC in V for a peak of 1120 V/pC.
     """
-    data = np.loadtxt(FIG7_DATA, delimiter=",")
-    wake = ParametricWakefield(length=1.0, **ZAGORODNOV_2021_TABLE_IV["AH1"])
-
-    for sigma_um in np.unique(data[:, 0]):
-        rows = data[data[:, 0] == sigma_um]
-        sigma = sigma_um * 1e-6
-        V = wake.gaussian_wake_potential(rows[:, 1] * sigma, sigma) * 1e-12
-        residual = V - rows[:, 2]
-
+    for residual in fig7_residuals(ZAGORODNOV_2021_TABLE_IV["AH1"]).values():
         assert np.sqrt(np.mean(residual**2)) < 10
         assert np.abs(residual).max() < 30
+
+
+@pytest.mark.parametrize(
+    ("name", "factor"),
+    [("B", 1 / np.sqrt(1e3)), ("k2", 1 / np.sqrt(1e3)), ("D", 1e-3)],
+)
+def test_fig7_rejects_the_mm_reading_of_each_ambiguous_column(name, factor):
+    """
+    AH1 has a nonzero entry in every column of Table IV, so Fig. 7 fixes the
+    units of the whole table, including the A1 and TDS rows.
+    """
+    coefficients = dict(ZAGORODNOV_2021_TABLE_IV["AH1"])
+    coefficients[name] *= factor
+    residual = np.concatenate(list(fig7_residuals(coefficients).values()))
+
+    assert np.sqrt(np.mean(residual**2)) > 25
 
 
 @pytest.mark.parametrize(

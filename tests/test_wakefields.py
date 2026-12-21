@@ -25,7 +25,9 @@ from beamphysics.interfaces.impact import (
     write_impact_t_wakefield,
     write_impact_z_wakefield,
 )
+from beamphysics.units import c_light
 from beamphysics.wakefields import (
+    ImpedanceWakefield,
     Pseudomode,
     PseudomodeWakefield,
     ResistiveWallPseudomode,
@@ -40,6 +42,42 @@ test_data = pathlib.Path(__file__).resolve().parent / "data"
 
 MATERIAL = "copper-slac-pub-10707"
 RADIUS = 2.5e-3
+
+
+def test_custom_wake_causality():
+    def causal_wake(position):
+        assert np.all(position <= 0)
+        return np.exp(position)
+
+    model = ImpedanceWakefield(lambda k: 1 / (c_light * (1 - 1j * k)), causal_wake)
+    assert model.wake(1.0) == 0.0
+    assert type(model.wake(-1.0)) is float
+    assert model.wake(0.0) == 1.0
+    np.testing.assert_allclose(model.wake([-1.0, 0.0, 1.0]), [np.exp(-1), 1, 0])
+
+
+@pytest.mark.parametrize("representation", ["pseudomode", "tabular", "impedance"])
+def test_exponential_wake_signs(representation):
+    scale = 1e-6
+    amplitude = 100 * c_light / scale
+    if representation == "pseudomode":
+        mode = Pseudomode(A=amplitude, d=1 / scale, k=0, phi=np.pi / 2)
+        model = PseudomodeWakefield([mode])
+    elif representation == "tabular":
+        grid = np.linspace(-25 * scale, 0, 10001)
+        model = TabularWakefield(grid, amplitude * np.exp(grid / scale))
+    else:
+        model = ImpedanceWakefield(lambda k: 100 / (1 - 1j * k * scale))
+
+    assert model.impedance(1 / scale) == pytest.approx(50 + 50j, rel=2e-6)
+    charge = np.array([0.0, 1e-12, 0.0])
+    potential = model.convolve_density(charge / scale, scale, include_self_kick=False)
+    assert potential[0] > 0
+    assert potential[2] == pytest.approx(0.0)
+    positions = np.array([-scale, 0.0, scale])
+    kicks = model.particle_kicks(positions, charge, include_self_kick=False)
+    assert kicks[0] < 0
+    assert kicks[2] == pytest.approx(0.0)
 
 
 @pytest.fixture(scope="module")
